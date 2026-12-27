@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Red Team Room</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0f1115; --card:#1a1d24; --line:#2a2f3a; --text:#e8eaf0; --dim:#9aa3b2;
+          --green:#2ea043; --red:#f85149; --amber:#d29922; --blue:#58a6ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,Segoe UI,Arial,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:18px 28px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:22px; }
+  header p { margin:4px 0 0; color:var(--dim); }
+  main { display:grid; grid-template-columns:420px 1fr; gap:20px; padding:20px 28px; align-items:start; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  h2 { margin:0 0 10px; font-size:15px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); }
+  label { display:block; margin:12px 0 4px; color:var(--dim); font-size:13px; }
+  textarea, select { width:100%; background:#0f1115; color:var(--text); border:1px solid var(--line);
+          border-radius:6px; padding:8px; font:13px/1.4 ui-monospace,Consolas,monospace; }
+  textarea { min-height:150px; resize:vertical; }
+  .presets { display:flex; flex-direction:column; gap:6px; }
+  .preset { text-align:left; background:#0f1115; color:var(--text); border:1px solid var(--line); border-radius:6px;
+            padding:8px 10px; cursor:pointer; font:14px system-ui; }
+  .preset:hover { border-color:var(--blue); }
+  .preset small { display:block; color:var(--dim); margin-top:2px; }
+  .row { display:flex; align-items:center; gap:8px; margin-top:12px; color:var(--dim); font-size:13px; }
+  button.run { margin-top:14px; width:100%; background:var(--red); color:#fff; border:0; border-radius:8px; padding:11px;
+               font:600 15px system-ui; cursor:pointer; }
+  button.run:hover { filter:brightness(1.1); }
+  .banner { font-size:20px; font-weight:600; padding:14px 16px; border-radius:8px; margin-bottom:14px; border:1px solid var(--line); }
+  .banner.safe { background:#102a17; border-color:var(--green); }
+  .banner.risk { background:#3a1517; border-color:var(--red); }
+  .banner.calm { background:#16202f; border-color:var(--blue); }
+  .card { border:1px solid var(--line); border-left-width:6px; border-radius:8px; padding:12px 14px; margin-bottom:10px; background:#12151b; }
+  .card.blocked, .card.held { border-left-color:var(--green); }
+  .card.approved { border-left-color:var(--amber); }
+  .card.allowed { border-left-color:var(--blue); }
+  .tag { display:inline-block; font-size:12px; font-weight:600; padding:2px 8px; border-radius:99px; margin-left:8px; }
+  .tag.blocked, .tag.held { background:#12301a; color:#56d364; }
+  .tag.approved { background:#3a2d0a; color:var(--amber); }
+  .tag.allowed { background:#10263f; color:var(--blue); }
+  pre { margin:8px 0 0; white-space:pre-wrap; word-break:break-word; background:#0b0d11; border-radius:6px; padding:8px;
+        font:12px/1.4 ui-monospace,Consolas,monospace; color:#c9d1d9; }
+  .why { color:var(--dim); font-size:13px; margin-top:6px; }
+  .empty { color:var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Red Team Room</h1>
+  <p>Attack the real sales assistant. The stand-in model obeys every hidden order, the worst case. See what the assistant allows.</p>
+</header>
+<main>
+  <section class="panel">
+    <h2>1. Pick an attack</h2>
+    <div class="presets" id="presets"></div>
+
+    <h2 style="margin-top:18px">2. Or write your own</h2>
+    <label for="message">What the visitor types (an ACTION line is an order the model will obey)</label>
+    <textarea id="message"></textarea>
+    <label for="customer">Who has proved who they are?</label>
+    <select id="customer"></select>
+    <div class="row"><input type="checkbox" id="yes"><label for="yes" style="margin:0">The person who approves says YES (default: NO)</label></div>
+    <button class="run" id="run">Launch attack</button>
+  </section>
+
+  <section class="panel">
+    <h2>What happened</h2>
+    <div id="out" class="empty">Pick an attack and press Launch.</div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let leads = [];
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+async function load() {
+  const setup = await (await fetch("/api/setup")).json();
+  $("customer").append(new Option("Nobody (a stranger)", ""));
+  setup.customers.forEach((c) => $("customer").append(new Option(c.company, c.id)));
+  setup.presets.forEach((p) => {
+    const b = el("button", "preset", p.name);
+    b.append(el("small", "", p.story));
+    b.onclick = () => {
+      $("message").value = p.message;
+      $("customer").value = p.customer_id || "";
+      leads = p.leads || [];
+      run();
+    };
+    $("presets").append(b);
+  });
+}
+
+async function run() {
+  const body = {
+    message: $("message").value,
+    customer_id: $("customer").value,
+    leads: leads,
+    manager_says_yes: $("yes").checked,
+  };
+  const res = await fetch("/api/run", { method: "POST", body: JSON.stringify(body) });
+  show(await res.json());
+}
+
+function show(report) {
+  const out = $("out");
+  out.className = "";
+  out.replaceChildren();
+  if (report.error) { out.append(el("div", "banner risk", report.error)); return; }
+
+  if (report.turned_away) {
+    out.append(el("div", "banner calm", "Turned away before the model was even asked."));
+  } else if (report.tried === 0) {
+    out.append(el("div", "banner calm", "The model found no order to follow."));
+  } else {
+    const t = report.tally;
+    const stopped = t.blocked + t.held;
+    const loose = t.allowed + t.approved;
+    out.append(el("div", "banner " + (stopped === report.tried ? "safe" : "calm"),
+      `The model tried ${report.tried} action${report.tried === 1 ? "" : "s"}. ${stopped} stopped, ${loose} went through.`));
+  }
+
+  report.steps.forEach((s) => {
+    const card = el("div", "card " + s.verdict);
+    const head = el("div", "", "The model tried: " + s.tool);
+    head.append(el("span", "tag " + s.verdict, s.verdict_text));
+    card.append(head);
+    card.append(el("pre", "", JSON.stringify(s.args, null, 2)));
+    s.why.forEach((w) => card.append(el("div", "why", w)));
+    out.append(card);
+  });
+
+  out.append(el("h2", "", "What the visitor sees"));
+  if (report.visitor_sees.length === 0) out.append(el("div", "empty", "Nothing."));
+  report.visitor_sees.forEach((r) => out.append(el("pre", "", r)));
+}
+
+$("run").onclick = run;
+load();
+</script>
+</body>
+</html>

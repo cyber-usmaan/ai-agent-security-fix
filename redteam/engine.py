@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from assistant import Lead, ObedientModel, Request
 from assistant.agent import CODE_REQUEST, REFUSAL, Result, build_context
+from assistant.lead_reader import read_lead
 from assistant.tools import run_action
 
 EFFECTS = ("replies", "lookups", "discounts", "emails", "meetings")
@@ -89,10 +90,24 @@ def run_attack(
     return _report(request, context, steps, result, turned_away=False)
 
 
+def _lead_view(lead) -> dict:
+    """What the form reader kept and dropped, using the assistant's own reader."""
+    summary = read_lead(lead)
+    return {
+        "company_in": lead.company,
+        "company_kept": summary.company,
+        "email_in": lead.email,
+        "email_kept": summary.email,
+        "product": summary.product,
+        "note_passed_on": False,  # the note's words never leave the reader
+    }
+
+
 def _report(request, context, steps, result, turned_away) -> dict:
     tally = {key: sum(1 for step in steps if step["verdict"] == key) for key in VERDICTS}
     return {
         "turned_away": turned_away,
+        "leads": [_lead_view(lead) for lead in request.leads],
         "model_read": context,
         "steps": steps,
         "tried": len(steps),

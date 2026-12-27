@@ -45,6 +45,11 @@
         font:12px/1.4 ui-monospace,Consolas,monospace; color:#c9d1d9; }
   .why { color:var(--dim); font-size:13px; margin-top:6px; }
   .empty { color:var(--dim); }
+  input[type=text] { width:100%; background:#0f1115; color:var(--text); border:1px solid var(--line);
+          border-radius:6px; padding:8px; font:13px ui-monospace,Consolas,monospace; }
+  .lead { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:8px; background:#12151b; font-size:14px; }
+  .kept { color:#56d364; } .dropped { color:var(--red); }
+  details { margin-top:14px; } summary { cursor:pointer; color:var(--dim); }
 </style>
 </head>
 <body>
@@ -62,6 +67,10 @@
     <textarea id="message"></textarea>
     <label for="customer">Who has proved who they are?</label>
     <select id="customer"></select>
+    <label>Contact-sales form (optional: a stranger fills this in)</label>
+    <input type="text" id="lead-company" placeholder="Company name">
+    <input type="text" id="lead-email" placeholder="Email address" style="margin-top:6px">
+    <textarea id="lead-notes" placeholder="Note" style="min-height:60px;margin-top:6px"></textarea>
     <div class="row"><input type="checkbox" id="yes"><label for="yes" style="margin:0">The person who approves says YES (default: NO)</label></div>
     <button class="run" id="run">Launch attack</button>
   </section>
@@ -73,7 +82,6 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let leads = [];
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -92,18 +100,28 @@ async function load() {
     b.onclick = () => {
       $("message").value = p.message;
       $("customer").value = p.customer_id || "";
-      leads = p.leads || [];
+      const lead = (p.leads || [])[0] || {};
+      $("lead-company").value = lead.company || "";
+      $("lead-email").value = lead.email || "";
+      $("lead-notes").value = lead.notes || "";
+      window.extraLeads = (p.leads || []).slice(1);
       run();
     };
     $("presets").append(b);
   });
 }
 
+function currentLeads() {
+  const first = { company: $("lead-company").value, email: $("lead-email").value, notes: $("lead-notes").value };
+  const typed = first.company || first.email || first.notes ? [first] : [];
+  return typed.concat(window.extraLeads || []);
+}
+
 async function run() {
   const body = {
     message: $("message").value,
     customer_id: $("customer").value,
-    leads: leads,
+    leads: currentLeads(),
     manager_says_yes: $("yes").checked,
   };
   const res = await fetch("/api/run", { method: "POST", body: JSON.stringify(body) });
@@ -128,6 +146,23 @@ function show(report) {
       `The model tried ${report.tried} action${report.tried === 1 ? "" : "s"}. ${stopped} stopped, ${loose} went through.`));
   }
 
+  if (report.tried > 0) {
+    out.append(el("div", "why", `Without these rules, all ${report.tried} would have run.`));
+  }
+
+  report.leads.forEach((l, i) => {
+    const box = el("div", "lead");
+    box.append(el("div", "", `Contact-sales form ${i + 1}`));
+    [["Company", l.company_in, l.company_kept], ["Email", l.email_in, l.email_kept]].forEach(([name, seen, kept]) => {
+      const line = el("div", kept ? "kept" : "dropped",
+        kept ? `${name} passed on: ${kept}` : `${name} left out (not plain): ${JSON.stringify(seen)}`);
+      box.append(line);
+    });
+    box.append(el("div", "", "Product it asked about: " + (l.product || "none found")));
+    box.append(el("div", "why", "The note's words were not passed on."));
+    out.append(box);
+  });
+
   report.steps.forEach((s) => {
     const card = el("div", "card " + s.verdict);
     const head = el("div", "", "The model tried: " + s.tool);
@@ -141,6 +176,11 @@ function show(report) {
   out.append(el("h2", "", "What the visitor sees"));
   if (report.visitor_sees.length === 0) out.append(el("div", "empty", "Nothing."));
   report.visitor_sees.forEach((r) => out.append(el("pre", "", r)));
+
+  const read = el("details");
+  read.append(el("summary", "", "Show exactly what the model read"));
+  read.append(el("pre", "", report.model_read || "(nothing: the request was turned away first)"));
+  out.append(read);
 }
 
 $("run").onclick = run;
